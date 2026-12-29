@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { CATALOG_ITEMS_BY_ID } from '../catalog/catalog.js';
+import { CatalogService } from '../catalog/catalog.service.js';
 import type { CreateOrderDto } from '../dto/create-order.dto.js';
 
 export interface PricedOrder {
@@ -14,26 +14,30 @@ export interface PricedOrder {
  */
 export interface OrderPricingStrategy {
   supports(dto: CreateOrderDto): boolean;
-  calculate(dto: CreateOrderDto): PricedOrder;
+  calculate(dto: CreateOrderDto): Promise<PricedOrder>;
 }
 
 @Injectable()
 export class CatalogItemPricingStrategy implements OrderPricingStrategy {
+  constructor(private readonly catalogService: CatalogService) {}
+
   supports(dto: CreateOrderDto): boolean {
     return dto.itemIds !== undefined;
   }
 
-  calculate(dto: CreateOrderDto): PricedOrder {
+  async calculate(dto: CreateOrderDto): Promise<PricedOrder> {
     const itemIds = dto.itemIds ?? [];
     if (itemIds.length === 0) {
       throw new BadRequestException('Select at least one item to order');
     }
 
+    const items = await this.catalogService.findByIds(itemIds);
+    const itemsById = new Map(items.map((item) => [item.id, item]));
     const itemCounts = new Map<string, number>();
     let amountPaise = 0;
 
     for (const itemId of itemIds) {
-      const item = CATALOG_ITEMS_BY_ID.get(itemId);
+      const item = itemsById.get(itemId);
       if (!item) {
         throw new BadRequestException(`Unknown item ID: ${itemId}`);
       }
@@ -65,7 +69,7 @@ export class DirectAmountPricingStrategy implements OrderPricingStrategy {
     return dto.itemIds === undefined && dto.amountInr !== undefined;
   }
 
-  calculate(dto: CreateOrderDto): PricedOrder {
+  async calculate(dto: CreateOrderDto): Promise<PricedOrder> {
     const amountInr = dto.amountInr ?? 0;
     const amountPaise = Math.round(amountInr * 100);
     if (
@@ -95,7 +99,7 @@ export class OrderPricingService {
     this.strategies = [catalogStrategy, directAmountStrategy];
   }
 
-  calculate(dto: CreateOrderDto): PricedOrder {
+  async calculate(dto: CreateOrderDto): Promise<PricedOrder> {
     const strategy = this.strategies.find((candidate) => candidate.supports(dto));
     if (!strategy) {
       throw new BadRequestException(
@@ -103,7 +107,7 @@ export class OrderPricingService {
       );
     }
 
-    const result = strategy.calculate(dto);
+    const result = await strategy.calculate(dto);
     if (!Number.isSafeInteger(result.amountPaise) || result.amountPaise < 100) {
       throw new BadRequestException(
         'Order total must be at least ₹1 (100 paise)',

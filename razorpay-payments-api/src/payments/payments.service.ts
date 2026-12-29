@@ -25,7 +25,7 @@ import {
 } from './schemas/webhook-event.schema.js';
 import { CreateOrderDto } from './dto/create-order.dto.js';
 import { VerifyPaymentDto } from './dto/verify-payment.dto.js';
-import { CATALOG_ITEMS } from './catalog/catalog.js';
+import { CatalogService } from './catalog/catalog.service.js';
 import { OrderPricingService } from './pricing/order-pricing.service.js';
 import { RAZORPAY_CLIENT } from './razorpay-client.js';
 import { verifyHmacSha256Signature } from './utils/signature-verifier.js';
@@ -82,6 +82,7 @@ export class PaymentsService {
 
   constructor(
     private readonly configService: ConfigService,
+    private readonly catalogService: CatalogService,
     @InjectModel(PaymentOrder.name)
     private readonly paymentOrderModel: Model<PaymentOrderDocument>,
     @InjectModel(WebhookEvent.name)
@@ -92,7 +93,7 @@ export class PaymentsService {
   ) {}
 
   getCatalogItems() {
-    return CATALOG_ITEMS;
+    return this.catalogService.findAll();
   }
 
   async getOrderStatus(orderId: string) {
@@ -126,7 +127,7 @@ export class PaymentsService {
     }
 
     const { amountPaise, metadata: pricingMetadata } =
-      this.orderPricingService.calculate(dto);
+      await this.orderPricingService.calculate(dto);
 
     const mergedMetadata: Record<string, string> = {
       ...dto.metadata,

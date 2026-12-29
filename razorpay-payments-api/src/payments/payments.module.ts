@@ -2,6 +2,11 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import Razorpay from 'razorpay';
+import { CatalogService } from './catalog/catalog.service.js';
+import {
+  CatalogProduct,
+  CatalogProductSchema,
+} from './catalog/catalog-item.schema.js';
 import { PaymentsController } from './payments.controller.js';
 import { PaymentsService } from './payments.service.js';
 import {
@@ -22,6 +27,7 @@ import {
 @Module({
   imports: [
     MongooseModule.forFeature([
+      { name: CatalogProduct.name, schema: CatalogProductSchema },
       { name: PaymentOrder.name, schema: PaymentOrderSchema },
       { name: WebhookEvent.name, schema: WebhookEventSchema },
     ]),
@@ -38,6 +44,7 @@ import {
           key_secret: configService.getOrThrow<string>('RAZORPAY_KEY_SECRET'),
         }),
     },
+    CatalogService,
     CatalogItemPricingStrategy,
     DirectAmountPricingStrategy,
     OrderPricingService,

@@ -1,14 +1,6 @@
-export interface CatalogItem {
-  id: string;
-  name: string;
-  description: string;
-  category: string;
-  pricePaise: number;
-  currency: 'INR';
-  inStock: boolean;
-}
+import type { CatalogItemSeed } from './catalog-item.schema.js';
 
-export const CATALOG_ITEMS: readonly CatalogItem[] = [
+export const DEFAULT_CATALOG_ITEMS: readonly CatalogItemSeed[] = [
   {
     id: 'espresso',
     name: 'Single-Origin Espresso',
@@ -17,6 +9,7 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     pricePaise: 12000,
     currency: 'INR',
     inStock: true,
+    sortOrder: 1,
   },
   {
     id: 'cappuccino',
@@ -26,6 +19,7 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     pricePaise: 18000,
     currency: 'INR',
     inStock: true,
+    sortOrder: 2,
   },
   {
     id: 'cold-brew',
@@ -35,6 +29,7 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     pricePaise: 22000,
     currency: 'INR',
     inStock: true,
+    sortOrder: 3,
   },
   {
     id: 'croissant',
@@ -44,9 +39,6 @@ export const CATALOG_ITEMS: readonly CatalogItem[] = [
     pricePaise: 15000,
     currency: 'INR',
     inStock: true,
+    sortOrder: 4,
   },
 ];
-
-export const CATALOG_ITEMS_BY_ID = new Map<string, CatalogItem>(
-  CATALOG_ITEMS.map((item) => [item.id, item]),
-);

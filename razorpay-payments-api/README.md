@@ -164,6 +164,26 @@ The server validates its required environment variables at startup. Never send
 the Razorpay key secret or webhook secret to a frontend or commit them to source
 control.
 
+### Catalog management
+
+The API stores products in the `catalog_items` collection in the database
+selected by `MONGODB_URI` (the local default database is `razorpay_payments`).
+On startup, it inserts the original sample products only when their IDs are not
+already present. Existing product documents are not overwritten, so database
+price and stock edits survive API restarts and deployments.
+
+Manage products directly in MongoDB Compass or another trusted database tool:
+
+- `id` must be unique.
+- `pricePaise` is an integer in paise (for example, ₹120 is `12000`).
+- `inStock` controls whether the item can be ordered.
+- `name`, `description`, `category`, and `currency` (`INR`) describe the item.
+- `sortOrder` controls menu order; new products default to `0`.
+
+The storefront reads the catalog from `GET /payments/items`, and order creation
+re-reads selected products from MongoDB to calculate the price and check stock.
+Do not expose database credentials or add unauthenticated catalog write routes.
+
 ### Complete payment flow
 
 The checkout has two independent confirmation paths:

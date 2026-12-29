@@ -7,11 +7,15 @@ and what must change before a production launch.
 ## 1. Architecture at a glance
 
 ```text
-Browser: test-checkout.html
-  1. POST /payments/orders with amountInr
+Browser: razorpay-checkout-web (Next.js storefront)
+  1. GET /payments/items
         |
         v
-NestJS API: validate request, convert rupees to paise
+MongoDB: catalog_items --> API returns current items and prices
+  2. POST /payments/orders with itemIds
+        |
+        v
+NestJS API: load catalog prices, validate stock, calculate total
         |                     |
         | create order        | save CREATED order
         v                     v
@@ -41,49 +45,39 @@ backend learns about a payment. The API does not trust a browser success screen
 by itself. It verifies the signature and fetches the payment details from
 Razorpay. The webhook signature is checked independently.
 
-## 2. Local checkout page
+## 2. Local Next.js storefront
 
-File: [`test-checkout.html`](./test-checkout.html)
+The storefront in [`razorpay-checkout-web`](./razorpay-checkout-web) loads its
+menu from `GET /payments/items`, lets the customer build a cart, and sends only
+item IDs to `POST /payments/orders`. The API reads current prices and stock
+from MongoDB before creating a Razorpay order.
 
-This is a small **local testing page**, not a production storefront.
+The app opens Razorpay Checkout, sends the returned payment ID and signature to
+`POST /payments/verify`, and displays the order status. It also saves the active
+order ID in browser storage and restores the order status after a page refresh.
+The browser never receives Razorpay secrets.
 
-- Loads Razorpay Checkout.js from Razorpay.
-- Lets the tester enter an INR amount. The current minimum is ₹1.00 and up to
-  two decimal places are accepted.
-- Updates the button label and checks the amount before making an API request.
-- Calls `POST http://localhost:4000/payments/orders`.
-- Uses the API response to open Checkout with the order ID and amount.
-- Sends Checkout's `razorpay_order_id`, `razorpay_payment_id`, and
-  `razorpay_signature` to `POST http://localhost:4000/payments/verify`.
-- Displays order, payment, and error responses on the page.
-- Re-enables the button if payment is cancelled or an error occurs.
-- Disables the button while an order or payment interaction is in progress.
+### Run the app locally
 
-The page does not contain the Razorpay key secret or webhook secret. It receives
-only the public key ID from the API.
-
-### Serve the page locally
-
-Run the API and static page in separate terminals:
+Run the API and storefront in separate terminals:
 
 ```powershell
 Set-Location 'C:\Learning\Razor_pay\razorpay-payments-api'
-npm run start:dev
+pnpm run start:dev
 ```
 
 ```powershell
-Set-Location 'C:\Learning\Razor_pay'
-python -m http.server 3000
+Set-Location 'C:\Learning\Razor_pay\razorpay-checkout-web'
+pnpm dev
 ```
 
-Open `http://localhost:3000/test-checkout.html`. The API's default allowed
+Open `http://localhost:3000`. The API's default allowed
 frontend origin is `http://localhost:3000`. If `FRONTEND_URL` is set to a
 different origin in `.env`, use that origin and restart the API.
 
 Use Razorpay **Test Mode** payment methods. A successful Checkout payment calls
 the API verification endpoint; a failed payment or a dismissed modal is
-displayed on the page. A `favicon.ico` 404 from Python's static server is
-unrelated to payments.
+displayed in the storefront.
 
 ## 3. Backend files and their responsibilities
 
@@ -93,6 +87,8 @@ unrelated to payments.
 | [`src/app.module.ts`](./razorpay-payments-api/src/app.module.ts)                                                                   | Loads configuration and registers the database and payments modules.                                                                                    |
 | [`src/config/env.validation.ts`](./razorpay-payments-api/src/config/env.validation.ts)                                             | Fails startup if required database or Razorpay variables are missing and validates `PORT`.                                                              |
 | [`src/database/database.module.ts`](./razorpay-payments-api/src/database/database.module.ts)                                       | Connects Mongoose to the configured MongoDB URI.                                                                                                        |
+| [`src/payments/catalog/catalog-item.schema.ts`](./razorpay-payments-api/src/payments/catalog/catalog-item.schema.ts)                 | Defines the `catalog_items` collection and its price, stock, and menu-order fields.                                                                      |
+| [`src/payments/catalog/catalog.service.ts`](./razorpay-payments-api/src/payments/catalog/catalog.service.ts)                       | Seeds missing sample products and reads current catalog data from MongoDB for display and order pricing.                                                  |
 | [`src/payments/payments.controller.ts`](./razorpay-payments-api/src/payments/payments.controller.ts)                               | Exposes the order, verification, and Razorpay webhook HTTP routes.                                                                                      |
 | [`src/payments/dto/create-order.dto.ts`](./razorpay-payments-api/src/payments/dto/create-order.dto.ts)                             | Validates the create-order body: numeric INR amount, at least ₹1, no more than two decimal places; optional currency and metadata.                      |
 | [`src/payments/dto/verify-payment.dto.ts`](./razorpay-payments-api/src/payments/dto/verify-payment.dto.ts)                         | Requires the three non-empty string fields returned by Checkout for payment verification.                                                               |

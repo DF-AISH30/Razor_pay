@@ -10,6 +10,8 @@ import {
   WebhookEventDocument,
   WebhookEventStatus,
 } from './schemas/webhook-event.schema.js';
+import type { CatalogItem } from './catalog/catalog-item.schema.js';
+import { CatalogService } from './catalog/catalog.service.js';
 import {
   CatalogItemPricingStrategy,
   DirectAmountPricingStrategy,
@@ -21,8 +23,51 @@ function query<T>(result: T) {
   return { exec: vi.fn().mockResolvedValue(result) };
 }
 
+const catalogFixtures: CatalogItem[] = [
+  {
+    id: 'espresso',
+    name: 'Single-Origin Espresso',
+    description: 'Rich espresso.',
+    category: 'Hot Coffee',
+    pricePaise: 12000,
+    currency: 'INR',
+    inStock: true,
+  },
+  {
+    id: 'cappuccino',
+    name: 'Artisan Cappuccino',
+    description: 'Espresso with steamed milk.',
+    category: 'Hot Coffee',
+    pricePaise: 18000,
+    currency: 'INR',
+    inStock: true,
+  },
+  {
+    id: 'cold-brew',
+    name: 'Classic Cold Brew',
+    description: 'Slow-steeped cold brew.',
+    category: 'Cold Coffee',
+    pricePaise: 22000,
+    currency: 'INR',
+    inStock: true,
+  },
+  {
+    id: 'croissant',
+    name: 'Butter Croissant',
+    description: 'Flaky pastry.',
+    category: 'Bakery',
+    pricePaise: 15000,
+    currency: 'INR',
+    inStock: true,
+  },
+];
+
 describe('PaymentsService', () => {
   const keySecret = 'test-secret';
+  let catalogService: {
+    findAll: ReturnType<typeof vi.fn>;
+    findByIds: ReturnType<typeof vi.fn>;
+  };
   let paymentOrderModel: {
     create: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
@@ -40,6 +85,12 @@ describe('PaymentsService', () => {
   let service: PaymentsService;
 
   beforeEach(() => {
+    catalogService = {
+      findAll: vi.fn().mockResolvedValue(catalogFixtures),
+      findByIds: vi.fn().mockImplementation((ids: string[]) =>
+        Promise.resolve(catalogFixtures.filter((item) => ids.includes(item.id))),
+      ),
+    };
     paymentOrderModel = {
       create: vi.fn(),
       findOne: vi.fn(),
@@ -59,13 +110,15 @@ describe('PaymentsService', () => {
         key === 'RAZORPAY_KEY_SECRET' ? keySecret : 'rzp_test_public_key',
     } as ConfigService;
 
+    const catalogServiceInstance = catalogService as unknown as CatalogService;
     const orderPricingService = new OrderPricingService(
-      new CatalogItemPricingStrategy(),
+      new CatalogItemPricingStrategy(catalogServiceInstance),
       new DirectAmountPricingStrategy(),
     );
 
     service = new PaymentsService(
       configService,
+      catalogServiceInstance,
       paymentOrderModel as unknown as Model<PaymentOrderDocument>,
       webhookEventModel as unknown as Model<WebhookEventDocument>,
       razorpay,
@@ -136,6 +189,26 @@ describe('PaymentsService', () => {
     });
   });
 
+  it('uses the current MongoDB catalog price when creating an order', async () => {
+    catalogService.findByIds.mockResolvedValue([
+      { ...catalogFixtures[0], pricePaise: 15500 },
+    ]);
+    razorpay.orders.create.mockResolvedValue({ id: 'order_price_update' });
+    paymentOrderModel.create.mockResolvedValue({
+      razorpayOrderId: 'order_price_update',
+      amountPaise: 15500,
+      currency: 'INR',
+      receipt: 'rcpt_price_update',
+      status: PaymentStatus.CREATED,
+    } as PaymentOrderDocument);
+
+    await service.createOrder({ itemIds: ['espresso'], currency: 'INR' });
+
+    expect(razorpay.orders.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 15500 }),
+    );
+  });
+
   it('ignores client-supplied amountInr when itemIds are provided', async () => {
     const order = {
       razorpayOrderId: 'order_tamper_123',
@@ -161,6 +234,17 @@ describe('PaymentsService', () => {
   it('rejects unknown item IDs', async () => {
     await expect(
       service.createOrder({ itemIds: ['does-not-exist'] }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(razorpay.orders.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects catalog items that are out of stock', async () => {
+    catalogService.findByIds.mockResolvedValue([
+      { ...catalogFixtures[0], inStock: false },
+    ]);
+
+    await expect(
+      service.createOrder({ itemIds: ['espresso'] }),
     ).rejects.toMatchObject({ status: 400 });
     expect(razorpay.orders.create).not.toHaveBeenCalled();
   });
